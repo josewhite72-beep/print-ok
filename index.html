@@ -1,0 +1,1893 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#1A56DB">
+<title>Print Ok — PanaMentorLabs</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js" defer></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+:root{
+  --blue:#1A56DB;--blue-light:#EFF5FF;
+  --text:#1C1C1E;--text2:#6B7280;--text3:#9CA3AF;
+  --bg:#F8F9FB;--surface:#FFFFFF;--border:#E5E7EB;
+  --red:#DC2626;--green:#16A34A;--amber:#D97706;
+  --radius:10px;--radius-sm:6px;--sidebar:264px;
+}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:15px;}
+
+/* LAYOUT */
+#app{display:flex;height:100vh;overflow:hidden;}
+#sidebar{width:var(--sidebar);min-width:var(--sidebar);background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow-y:auto;flex-shrink:0;}
+#main{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0;}
+#toolbar{background:var(--surface);border-bottom:1px solid var(--border);padding:10px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+#preview-area{flex:1;overflow-y:auto;padding:24px 20px;display:flex;flex-direction:column;align-items:center;gap:0;background:var(--bg);}
+
+/* SIDEBAR */
+.sb-section{padding:14px 16px;border-bottom:1px solid var(--border);}
+.sb-label{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text3);margin-bottom:10px;}
+.sb-title{font-size:14px;font-weight:700;color:var(--blue);display:flex;align-items:center;gap:6px;padding:14px 16px;border-bottom:1px solid var(--border);}
+
+/* Upload */
+#drop-zone{border:2px dashed var(--border);border-radius:var(--radius);padding:18px 10px;text-align:center;cursor:pointer;transition:.2s;background:var(--bg);}
+#drop-zone:hover,#drop-zone.drag{border-color:var(--blue);background:var(--blue-light);}
+#drop-zone svg{margin:0 auto 6px;display:block;color:var(--text3);}
+#drop-zone p{font-size:12px;color:var(--text2);line-height:1.5;}
+#drop-zone strong{color:var(--blue);display:block;font-size:13px;margin-bottom:3px;}
+#file-input{display:none;}
+#file-name{font-size:11px;color:var(--text2);margin-top:6px;text-align:center;display:none;}
+
+/* Paper size toggle */
+.size-toggle{display:flex;border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden;}
+.size-toggle button{flex:1;padding:6px 4px;font-size:12px;font-weight:600;border:none;background:transparent;cursor:pointer;color:var(--text2);transition:.15s;}
+.size-toggle button.active{background:var(--blue);color:#fff;}
+
+/* Layout options */
+.layout-opt{display:flex;align-items:flex-start;gap:8px;padding:7px 9px;border-radius:var(--radius-sm);cursor:pointer;border:1px solid transparent;transition:.15s;margin-bottom:3px;}
+.layout-opt:hover{background:var(--bg);}
+.layout-opt.selected{background:var(--blue-light);border-color:var(--blue);}
+.layout-opt input[type=radio]{accent-color:var(--blue);margin-top:3px;flex-shrink:0;}
+.layout-opt-info strong{font-size:13px;display:block;font-weight:600;}
+.layout-opt-info span{font-size:11px;color:var(--text2);}
+.layout-opt-dim{font-size:10px;color:var(--blue);font-weight:600;margin-top:1px;}
+
+/* Sliders */
+.control-row{display:flex;align-items:center;gap:8px;margin-bottom:9px;}
+.control-row label{font-size:12px;color:var(--text2);min-width:78px;}
+.control-row input[type=range]{flex:1;}
+.control-val{font-size:12px;font-weight:600;color:var(--text);min-width:34px;text-align:right;}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:var(--radius-sm);font-size:13px;font-weight:600;cursor:pointer;border:1px solid var(--border);background:var(--surface);color:var(--text);transition:.15s;white-space:nowrap;}
+.btn:hover{background:var(--bg);}
+.btn.primary{background:var(--blue);color:#fff;border-color:var(--blue);}
+.btn.primary:hover{background:#1547BE;}
+.btn.danger{color:var(--red);border-color:transparent;}
+.btn.danger:hover{background:#FEF2F2;}
+.btn.sm{padding:5px 9px;font-size:12px;}
+.btn:disabled{opacity:.4;pointer-events:none;}
+.btn svg{width:14px;height:14px;flex-shrink:0;}
+
+/* ══ PAGE UNIT ══ */
+.page-unit{display:flex;flex-direction:column;align-items:center;margin-bottom:0;}
+.page-badge{font-size:11px;color:var(--text3);margin:16px 0 5px;font-weight:500;text-align:center;}
+
+/* Wrapper takes scaled dimensions in document flow */
+.page-scale-wrap{
+  transform-origin:top left;
+  display:block;
+  flex-shrink:0;
+  position:relative;
+  overflow:hidden;
+}
+/* The mini-page itself — real physical size in px, scaled via transform */
+.print-page{
+  background:#fff;
+  box-shadow:0 2px 8px rgba(0,0,0,.12),0 0 0 1px rgba(0,0,0,.07);
+  position:relative;
+  overflow:hidden;
+  flex-shrink:0;
+  display:block;
+  transform-origin:top left;
+}
+.print-page.overflowing{box-shadow:0 0 0 2px var(--red),0 2px 8px rgba(220,38,38,.15);}
+.print-page.blank-page{box-shadow:0 0 0 1px var(--border);background:#FFFFFF;}
+
+/* Page content area */
+.page-content{
+  padding:var(--page-margin-px,38px);
+  font-size:var(--page-fontsize-px,13px);
+  line-height:var(--page-lh,1.5);
+  width:100%;
+  height:100%;
+  overflow:hidden;
+  word-break:break-word;
+  overflow-wrap:break-word;
+  position:relative;
+}
+.page-content h1{font-size:1.35em;font-weight:700;margin:.2em 0 .4em;color:#1A56DB;}
+.page-content h2{font-size:1.15em;font-weight:700;margin:.2em 0 .35em;}
+.page-content h3{font-size:1.05em;font-weight:600;margin:.2em 0 .3em;}
+.page-content p{margin-bottom:.4em;}
+.page-content ul,.page-content ol{padding-left:1.1em;margin-bottom:.4em;}
+.page-content li{margin-bottom:.1em;}
+.page-content table{width:100%;border-collapse:collapse;font-size:.82em;margin-bottom:.4em;}
+.page-content td,.page-content th{border:1px solid #888;padding:2px 3px;vertical-align:top;}
+.page-content th{background:#f0f0f0;font-weight:600;}
+.page-content strong{font-weight:700;}
+.page-content em{font-style:italic;}
+
+/* Contenteditable styles */
+.page-content[contenteditable]{cursor:text;outline:none;caret-color:var(--blue);}
+.page-content[contenteditable]:focus{box-shadow:inset 0 0 0 2px rgba(26,86,219,.18);border-radius:2px;}
+
+/* Paragraph wrapper inside page */
+.para-wrap{
+  position:relative;
+  margin-bottom:.15em;
+  border-radius:3px;
+  transition:background .15s;
+}
+.para-wrap.outside-bounds{background:rgba(220,38,38,.07);}
+
+/* Overflow badge inside page */
+.overflow-badge{
+  position:absolute;bottom:0;left:0;right:0;
+  background:rgba(220,38,38,.08);
+  border-top:2px solid var(--red);
+  padding:3px 6px;
+  font-size:9px;color:var(--red);font-weight:600;
+  text-align:center;pointer-events:none;
+}
+
+/* Blank-page placeholder text */
+.blank-label{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  color:#D1D5DB;font-size:14px;font-style:italic;pointer-events:none;user-select:none;
+}
+
+/* Edit hint */
+.edit-hint{
+  position:absolute;bottom:24px;left:0;right:0;
+  text-align:center;font-size:9px;color:var(--text3);
+  pointer-events:none;opacity:0;transition:opacity .2s;
+}
+.print-page:hover .edit-hint{opacity:1;}
+.print-page.overflowing .edit-hint{display:none;}
+
+/* Page number stamp */
+.page-stamp{
+  position:absolute;bottom:4px;right:7px;
+  font-size:9pt;color:var(--blue);opacity:.55;
+  font-weight:700;pointer-events:none;user-select:none;
+}
+
+/* ══ MOVE CONTROLS — between pages ══ */
+.move-strip{
+  background:var(--blue-light);
+  border:1px solid #C7D7F5;
+  border-top:none;border-bottom:none;
+  display:flex;align-items:center;justify-content:center;
+  gap:6px;padding:6px 8px;flex-wrap:wrap;
+  border-radius:0 0 4px 4px;
+}
+.move-strip .ms-label{font-size:10px;color:var(--blue);font-weight:600;width:100%;text-align:center;margin-bottom:2px;}
+.move-btn{
+  display:inline-flex;align-items:center;gap:4px;
+  padding:5px 10px;border-radius:20px;font-size:11px;font-weight:600;
+  cursor:pointer;border:1px solid var(--blue);
+  background:#fff;color:var(--blue);transition:.15s;white-space:nowrap;
+}
+.move-btn:hover{background:var(--blue);color:#fff;}
+.move-btn.del-page{border-color:var(--red);color:var(--red);}
+.move-btn.del-page:hover{background:var(--red);color:#fff;}
+
+/* Cover editor — CUT style, inline inside mini-page */
+.cover-wrap{
+  display:flex;flex-direction:column;
+  height:100%;padding:6% 7%;gap:6px;
+  box-sizing:border-box;overflow:hidden;
+}
+.cover-header{
+  text-align:center;font-weight:800;color:#1A56DB;
+  border-bottom:2px solid #1A56DB;padding-bottom:4px;
+  margin-bottom:4px;
+}
+.cfield{display:flex;flex-direction:column;gap:2px;}
+.cfield-label{
+  font-size:9px;font-weight:700;color:#6B7280;
+  text-transform:uppercase;letter-spacing:.06em;
+}
+.cfield-input{
+  border:1px solid #D1D5DB;border-radius:4px;
+  padding:4px 6px;font-family:inherit;
+  color:#1C1C1E;background:#fff;width:100%;
+  box-sizing:border-box;
+}
+.cfield-input:focus{outline:none;border-color:#1A56DB;background:#EFF5FF;}
+.cfield-input::placeholder{color:#D1D5DB;}
+.cover-row{display:flex;gap:5px;}
+.cover-row .cfield{flex:1;}
+.cover-tema{
+  flex:1;display:flex;flex-direction:column;
+  justify-content:center;align-items:center;
+  text-align:center;border-top:1px solid #E5E7EB;
+  border-bottom:1px solid #E5E7EB;padding:6px 0;
+  margin:2px 0;
+}
+.cover-tema-label{font-size:9px;font-weight:700;color:#1A56DB;
+  text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;}
+.cfield-tema{
+  border:none;border-bottom:2px solid #1A56DB;
+  background:transparent;font-family:inherit;
+  font-weight:800;color:#1C1C1E;text-align:center;
+  width:100%;padding:2px 0;
+}
+.cfield-tema:focus{outline:none;background:#EFF5FF;}
+.cfield-tema::placeholder{color:#D1D5DB;font-weight:400;}
+.cover-nombre{
+  border-top:2px solid #374151;padding-top:4px;
+  display:flex;flex-direction:column;align-items:center;gap:2px;
+}
+.cover-nombre-label{font-size:9px;font-weight:700;color:#374151;
+  text-transform:uppercase;letter-spacing:.06em;}
+.cfield-nombre{
+  border:none;border-bottom:1px solid #374151;
+  background:transparent;font-family:inherit;
+  color:#1C1C1E;text-align:center;width:90%;padding:1px 0;
+}
+.cfield-nombre:focus{outline:none;}
+.cfield-nombre::placeholder{color:#D1D5DB;}
+
+#status{padding:5px 16px;font-size:12px;color:var(--text2);background:var(--surface);border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-shrink:0;}
+#status-dot{width:8px;height:8px;border-radius:50%;background:var(--text3);flex-shrink:0;}
+#status-dot.ok{background:var(--green);}
+#status-dot.warn{background:var(--red);}
+#status-dot.loading{background:var(--amber);animation:pulse .8s infinite;}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+/* Toast */
+#toast{position:fixed;bottom:56px;left:50%;transform:translateX(-50%) translateY(12px);background:#1C1C1E;color:#fff;padding:7px 16px;border-radius:20px;font-size:13px;font-weight:500;opacity:0;transition:.25s;pointer-events:none;z-index:999;}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+/* Loading */
+#loading{position:fixed;inset:0;background:rgba(255,255,255,.88);display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;z-index:100;}
+#loading.show{display:flex;}
+.spinner{width:34px;height:34px;border:3px solid var(--border);border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Mobile tab bar */
+#tab-bar{display:none;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;}
+#tab-bar button{flex:1;padding:10px 4px;font-size:13px;font-weight:600;border:none;background:transparent;cursor:pointer;color:var(--text2);border-bottom:2px solid transparent;transition:.15s;}
+#tab-bar button.active{color:var(--blue);border-bottom-color:var(--blue);}
+
+@media(max-width:680px){
+  #app{flex-direction:column;}
+  #sidebar{width:100%;min-width:100%;border-right:none;border-bottom:1px solid var(--border);flex-shrink:0;}
+  #tab-bar{display:flex;}
+  #sidebar.tab-hidden,#main.tab-hidden{display:none;}
+}
+
+/* Print: 2 mini-pages side by side on each PORTRAIT letter sheet (booklet) */
+@media print{
+  #sidebar,#toolbar,#status,#toast,#loading,#tab-bar,
+  .move-strip,.page-badge,.overflow-badge,.edit-hint{display:none!important;}
+  #app,#main{display:block;overflow:visible;}
+  #preview-area{padding:0;gap:0;overflow:visible;display:block;background:#fff;}
+  .page-unit{display:block;margin:0;}
+  .page-scale-wrap{width:auto!important;height:auto!important;overflow:visible!important;}
+  .print-page{
+    box-shadow:none!important;border:none!important;
+    transform:none!important;
+    overflow:hidden!important;
+  }
+  .para-wrap{background:transparent!important;}
+  .page-stamp{color:#999!important;}
+
+  /* Default page-break behavior for non-booklet layouts */
+  .page-unit{page-break-after:always;}
+  .page-unit:last-child{page-break-after:auto;}
+
+  /* Booklet sheets: REAL <table><tr><td>panel</td><td>panel</td></tr></table>
+     - Chrome Android renders real tables atomically: both cells stay on the
+       same physical sheet, never split across pages.
+     - We use a real <table> instead of div+display:table because mobile
+       Chrome treats real tables with stronger no-break guarantees. */
+  table.print-sheet{
+    width:var(--sheet-w, 216mm)!important;
+    height:var(--sheet-h, 279mm)!important;
+    border-collapse:collapse!important;
+    table-layout:fixed!important;
+    page-break-after:always;
+    break-after:page;
+    page-break-inside:avoid;
+    break-inside:avoid;
+    margin:0!important;
+    padding:0!important;
+    border:none!important;
+  }
+  table.print-sheet:last-of-type{
+    page-break-after:auto;
+    break-after:auto;
+  }
+  table.print-sheet td.sheet-cell{
+    width:var(--panel-w, 108mm)!important;
+    height:var(--panel-h, 279mm)!important;
+    vertical-align:top!important;
+    padding:0!important;
+    margin:0!important;
+    border:none!important;
+    page-break-inside:avoid!important;
+    break-inside:avoid!important;
+  }
+  /* The .page-unit lives inside the <td>. Reset its layout so it just hosts
+     its single child (the print-page) without flex/centering. */
+  table.print-sheet td.sheet-cell .page-unit{
+    display:block!important;
+    width:var(--panel-w, 108mm)!important;
+    height:var(--panel-h, 279mm)!important;
+    margin:0!important;
+    padding:0!important;
+  }
+  table.print-sheet td.sheet-cell .page-scale-wrap{
+    width:var(--panel-w, 108mm)!important;
+    height:var(--panel-h, 279mm)!important;
+    overflow:hidden!important;
+    display:block!important;
+  }
+  table.print-sheet td.sheet-cell .print-page{
+    width:var(--panel-w, 108mm)!important;
+    height:var(--panel-h, 279mm)!important;
+    transform:none!important;
+    overflow:hidden!important;
+    box-shadow:none!important;
+    display:block!important;
+    margin:0!important;
+  }
+  table.print-sheet td.sheet-cell .page-content{
+    height:var(--panel-h, 279mm)!important;
+    overflow:hidden!important;
+  }
+  .print-sheet .page-scale-wrap{
+    width:var(--panel-w, 108mm)!important;
+    height:var(--panel-h, 279mm)!important;
+  }
+  .print-sheet .print-page{
+    width:var(--panel-w, 108mm)!important;
+    height:var(--panel-h, 279mm)!important;
+    transform:none!important;
+    overflow:hidden!important;
+    box-shadow:none!important;
+  }
+  .print-sheet .page-content{
+    height:var(--panel-h, 279mm)!important;
+    overflow:hidden!important;
+  }
+  @page{margin:0;size:var(--print-paper,letter) portrait;}
+}
+</style>
+<meta name="application-name" content="Print Ok">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Print Ok">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-192.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/icon-192.png">
+<link rel="manifest" href="/manifest.json">
+</head>
+<body>
+<div id="loading"><div class="spinner"></div><p id="loading-msg" style="font-size:13px;color:#6B7280;">Procesando…</p></div>
+<div id="toast"></div>
+
+<div id="tab-bar">
+  <button id="tab-config" class="active" onclick="switchTab('config')">⚙️ Configurar</button>
+  <button id="tab-preview" onclick="switchTab('preview')">👁️ Preview</button>
+</div>
+
+<div id="app">
+<!-- ═══════ SIDEBAR ═══════ -->
+<aside id="sidebar">
+  <div class="sb-title">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+    Print Ok
+    <span style="font-size:10px;color:var(--text3);font-weight:400;margin-left:auto;">v3.0</span>
+  </div>
+
+  <div class="sb-section">
+    <div class="sb-label">📥 Documento</div>
+    <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="12" x2="12" y2="18"/><polyline points="9 15 12 12 15 15"/></svg>
+      <strong>Importar PDF o Word</strong>
+      <p>Arrastra aquí o toca para seleccionar<br><span style="font-size:10px;color:#9CA3AF">.pdf · .docx</span></p>
+    </div>
+    <input type="file" id="file-input" accept=".pdf,.docx">
+    <div id="file-name"></div>
+  </div>
+
+  <div class="sb-section">
+    <div class="sb-label">📄 Tamaño de hoja</div>
+    <div class="size-toggle" id="size-toggle">
+      <button class="active" data-size="carta" onclick="setSize('carta',this)">Carta<br><span style="font-size:10px;font-weight:400">216×279mm</span></button>
+      <button data-size="legal" onclick="setSize('legal',this)">Legal/Oficio<br><span style="font-size:10px;font-weight:400">216×356mm</span></button>
+    </div>
+  </div>
+
+  <div class="sb-section">
+    <div class="sb-label">🎛️ Formato de plegado</div>
+    <label class="layout-opt selected" id="opt-folleto">
+      <input type="radio" name="layout" value="folleto" checked>
+      <div class="layout-opt-info"><strong>Folleto</strong><span>Doblez vertical, engrapa al centro</span><div class="layout-opt-dim" id="dim-folleto"></div></div>
+    </label>
+    <label class="layout-opt" id="opt-triptico">
+      <input type="radio" name="layout" value="triptico">
+      <div class="layout-opt-info"><strong>Tríptico</strong><span>3 paneles por cara</span><div class="layout-opt-dim" id="dim-triptico"></div></div>
+    </label>
+    <label class="layout-opt" id="opt-diptico">
+      <input type="radio" name="layout" value="diptico">
+      <div class="layout-opt-info"><strong>Díptico</strong><span>2 paneles por cara</span><div class="layout-opt-dim" id="dim-diptico"></div></div>
+    </label>
+    <label class="layout-opt" id="opt-compacto">
+      <input type="radio" name="layout" value="compacto">
+      <div class="layout-opt-info"><strong>Compacto</strong><span>Hoja completa</span><div class="layout-opt-dim" id="dim-compacto"></div></div>
+    </label>
+  </div>
+
+  <div class="sb-section">
+    <div class="sb-label">✏️ Ajustes de texto</div>
+    <div class="control-row"><label>Fuente</label><input type="range" id="ctrl-font" min="7" max="14" value="10" step="0.5"><span class="control-val" id="val-font">10pt</span></div>
+    <div class="control-row"><label>Márgenes</label><input type="range" id="ctrl-margin" min="3" max="20" value="10" step="1"><span class="control-val" id="val-margin">10mm</span></div>
+    <div class="control-row"><label>Interlineado</label><input type="range" id="ctrl-line" min="1.1" max="2.2" value="1.5" step="0.1"><span class="control-val" id="val-line">1.5</span></div>
+  </div>
+
+  <div class="sb-section" style="display:flex;flex-direction:column;gap:6px;">
+    <div class="sb-label">⚙️ Páginas</div>
+    <button class="btn sm" onclick="addBlankPage()" id="btn-add" disabled data-testid="add-blank-page-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Insertar página en blanco
+    </button>
+    <button class="btn sm danger" onclick="clearAllContent()" id="btn-clear" disabled data-testid="clear-all-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>
+      Limpiar todo
+    </button>
+  </div>
+</aside>
+
+<!-- ═══════ MAIN ═══════ -->
+<div id="main">
+  <div id="toolbar">
+    <span style="font-size:12px;color:var(--text2);font-weight:600;" id="page-info">— páginas</span>
+    <div style="flex:1"></div>
+    <!-- Word export order toggle — only visible for folleto -->
+    <label id="word-order-wrap" style="display:none;align-items:center;gap:5px;font-size:11px;color:var(--text2);cursor:pointer;white-space:nowrap;">
+      <input type="checkbox" id="word-reading-order" checked style="accent-color:var(--blue);cursor:pointer;">
+      Orden lectura
+    </label>
+    <button class="btn" id="btn-export-word" onclick="doExportWord()" disabled data-testid="export-word-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>
+      Descargar Word
+    </button>
+    <button class="btn primary" id="btn-print" onclick="doPrint()" disabled data-testid="print-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+      Imprimir / PDF
+    </button>
+  </div>
+
+  <div id="preview-area" data-testid="preview-area">
+    <div id="empty-state" style="text-align:center;padding:60px 20px;color:var(--text2);">
+      <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" style="margin:0 auto 14px;display:block;opacity:.25"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <h2 style="font-size:16px;font-weight:600;margin-bottom:6px;color:var(--text);">Ningún documento cargado</h2>
+      <p style="font-size:13px;">Importa un PDF o Word desde el panel izquierdo.</p>
+    </div>
+  </div>
+
+  <div id="status"><div id="status-dot"></div><span id="status-msg">Listo</span></div>
+</div>
+</div>
+
+<script>
+'use strict';
+
+/* ═══════════════════════════════════════════════════════════════
+   PRINT OK v3.0 — single source of truth: state.pages
+   Each page = { pageNum, paragraphs[], __cover?, __blank? }
+   Each paragraph = { id, html, tag }
+   ═══════════════════════════════════════════════════════════════ */
+
+const MM_TO_PX = 96 / 25.4;
+const PAPER = { carta:{w:216,h:279}, legal:{w:216,h:356} };
+const SECTIONS_PER_PAGE = 2;
+const OVERFLOW_DEBOUNCE_MS = 500;
+
+const state = {
+  pages: [],          // single source of truth — [{pageNum, paragraphs[], __cover, __blank}]
+  layout: 'folleto',
+  paper:  'carta',
+  fontSize: 10,
+  margin:   10,
+  lineHeight: 1.5,
+  cover: {
+    title:'', subtitle:'', grade:'', term:'',
+    teacher:'', school:'', studentname:''
+  }
+};
+
+let _idCounter = 0;
+const newId = () => 'p' + (++_idCounter) + '_' + Date.now().toString(36);
+
+/* ─── utilities ─── */
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function showToast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t=setTimeout(()=>t.classList.remove('show'),2400);
+}
+function setStatus(msg,type='idle'){
+  document.getElementById('status-msg').textContent=msg;
+  document.getElementById('status-dot').className=type;
+}
+function setLoading(show,msg='Procesando…'){
+  document.getElementById('loading').classList.toggle('show',show);
+  document.getElementById('loading-msg').textContent=msg;
+}
+function switchTab(tab){
+  const sidebar=document.getElementById('sidebar');
+  const main=document.getElementById('main');
+  const bc=document.getElementById('tab-config');
+  const bp=document.getElementById('tab-preview');
+  if(tab==='config'){sidebar.classList.remove('tab-hidden');main.classList.add('tab-hidden');bc.classList.add('active');bp.classList.remove('active');}
+  else{sidebar.classList.add('tab-hidden');main.classList.remove('tab-hidden');bp.classList.add('active');bc.classList.remove('active');}
+}
+function goToPreview(){if(window.innerWidth<=680)switchTab('preview');}
+
+/* ─── dimensions / scale ─── */
+function pageDims(paperKey,fold){
+  const p=PAPER[paperKey];
+  let wmm,hmm;
+  if(fold==='triptico'){wmm=p.w/3;hmm=p.h;}
+  else if(fold==='compacto'){wmm=p.w;hmm=p.h;}
+  else{wmm=p.w/2;hmm=p.h;}     // folleto + diptico — booklet panels in portrait
+  return {wmm,hmm,wpx:Math.round(wmm*MM_TO_PX),hpx:Math.round(hmm*MM_TO_PX)};
+}
+function getScale(wpx){
+  const areaEl=document.getElementById('preview-area');
+  const areaW=(areaEl?areaEl.clientWidth:window.innerWidth)-40;
+  const available=Math.min(areaW,Math.max(areaW,360));
+  // Want page fit comfortably; cap real size if area is wider than physical width
+  const maxW=Math.min(available,600);
+  return maxW<wpx ? maxW/wpx : 1;
+}
+
+function updateDimLabels(){
+  ['folleto','triptico','diptico','compacto'].forEach(f=>{
+    const d=pageDims(state.paper,f);
+    const el=document.getElementById('dim-'+f);
+    if(el) el.textContent=d.wmm.toFixed(0)+'×'+d.hmm+'mm por panel';
+  });
+  document.documentElement.style.setProperty('--print-paper',state.paper==='legal'?'legal':'letter');
+}
+function setSize(key,btn){
+  state.paper=key;
+  document.querySelectorAll('#size-toggle button').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  updateDimLabels();
+  if(hasContent()) render();
+}
+
+function hasContent(){
+  return state.pages.some(p=>!p.__cover && p.paragraphs && p.paragraphs.length>0);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   FILE LOADING
+   ═══════════════════════════════════════════════════════════════ */
+const fileInput=document.getElementById('file-input');
+const dropZone=document.getElementById('drop-zone');
+fileInput.addEventListener('change',e=>e.target.files[0]&&handleFile(e.target.files[0]));
+dropZone.addEventListener('dragover',e=>{e.preventDefault();dropZone.classList.add('drag');});
+dropZone.addEventListener('dragleave',()=>dropZone.classList.remove('drag'));
+dropZone.addEventListener('drop',e=>{e.preventDefault();dropZone.classList.remove('drag');e.dataTransfer.files[0]&&handleFile(e.dataTransfer.files[0]);});
+
+async function handleFile(file){
+  const ext=file.name.split('.').pop().toLowerCase();
+  if(!['pdf','docx'].includes(ext)){showToast('Solo .pdf y .docx');return;}
+  setLoading(true,ext==='pdf'?'Leyendo PDF…':'Procesando Word…');
+  setStatus('Cargando…','loading');
+  try{
+    let contentPages;
+    if(ext==='pdf') contentPages=await loadPDF(file);
+    else            contentPages=await loadDOCX(file);
+
+    // Build initial state.pages = [cover, ...contentPages]
+    const cover={pageNum:1,__cover:true,paragraphs:[]};
+    state.pages=[cover,...contentPages.map((pg,i)=>({...pg,pageNum:i+2}))];
+
+    const fn=document.getElementById('file-name');
+    fn.textContent='📄 '+file.name; fn.style.display='block';
+    enableControls(); render(); goToPreview();
+    const n=contentPages.length;
+    setStatus(n+(n===1?' página de contenido':' páginas de contenido'),'ok');
+    showToast('✓ '+file.name+' importado');
+  }catch(err){
+    setStatus('Error al leer el archivo: '+err.message,'warn');
+    showToast('⚠ '+err.message);
+    console.error(err);
+  }
+  setLoading(false);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PDF PARSER → array of pages with paragraphs
+   ═══════════════════════════════════════════════════════════════ */
+async function loadPDF(file){
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const ab=await file.arrayBuffer();
+  const pdf=await pdfjsLib.getDocument({data:ab}).promise;
+  const UI_NOISE=[/^(Subir plan|Confirmar|Configurar|Resumen|Módulo|Descargar Word|Descargar HTML|Descargar PDF|Usa Imprimir|Guardar como PDF)/i,/^https?:\/\//,/^body\s*\{/,/^<!DOCTYPE/i];
+
+  const paragraphs=[];
+  let firstNonEmpty=true;
+  for(let i=1;i<=pdf.numPages;i++){
+    const page=await pdf.getPage(i);
+    const tc=await page.getTextContent();
+    let text='',lastY=null;
+    for(const item of tc.items){
+      if(lastY!==null&&Math.abs(item.transform[5]-lastY)>8) text+='\n';
+      text+=item.str; lastY=item.transform[5];
+    }
+    const lines=text.split('\n').map(l=>l.trim()).filter(l=>{
+      if(!l) return false;
+      for(const p of UI_NOISE) if(p.test(l)) return false;
+      return true;
+    });
+    for(const l of lines){
+      let tag='p',h=esc(l);
+      if(firstNonEmpty){tag='h1';firstNonEmpty=false;}
+      else if(l.length<70&&l===l.toUpperCase()&&l.replace(/\s/g,'').length>3){tag='h2';}
+      else if(l.endsWith(':')&&l.length<80){tag='h3';}
+      paragraphs.push({id:newId(),html:`<${tag}>${h}</${tag}>`,tag});
+    }
+  }
+  if(!paragraphs.length) throw new Error('No se pudo extraer texto del PDF');
+  return packParagraphsIntoPages(paragraphs);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   DOCX PARSER → array of pages with paragraphs
+   - Block-level elements become individual paragraphs
+   - Tables get their own page
+   - CSS code dumps filtered
+   ═══════════════════════════════════════════════════════════════ */
+async function loadDOCX(file){
+  const ab=await file.arrayBuffer();
+  const result=await mammoth.convertToHtml({arrayBuffer:ab});
+  const doc=new DOMParser().parseFromString(result.value,'text/html');
+
+  const isCodeDump=t=>t.length>200&&((t.includes('font-family')&&t.includes('background'))||t.includes('<!DOCTYPE'));
+  const safeHTML=n=>{try{return n.outerHTML||'';}catch(e){return '';}};
+
+  // Walk body children; each becomes a paragraph (except code dumps).
+  // Tables are flagged so we can put them on their own page.
+  const flat=[];
+  const bodyNodes=Array.from(doc.body?.childNodes||[]);
+  for(const node of bodyNodes){
+    try{
+      if(node.nodeType!==1) continue; // skip text/comment
+      const tag=node.nodeName.toLowerCase();
+      const html=safeHTML(node);
+      if(!html.trim()) continue;
+      if(isCodeDump(node.textContent||'')) continue;
+      flat.push({id:newId(),html,tag});
+    }catch(e){console.warn('Node parse error:',e);}
+  }
+
+  if(!flat.length) throw new Error('No se pudo extraer contenido del documento');
+  return packParagraphsIntoPages(flat);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Pack a flat list of paragraphs into pages.
+   Rules:
+   - Tables get their own page.
+   - Normal flow: start a new page after SECTIONS_PER_PAGE h1/h2 boundaries.
+   ═══════════════════════════════════════════════════════════════ */
+function packParagraphsIntoPages(flat){
+  const pages=[];
+  let cur=[];           // current page paragraphs
+  let secCount=0;       // # of section boundaries (h1/h2) accumulated
+
+  const flush=()=>{
+    if(cur.length){
+      pages.push({paragraphs:cur});
+      cur=[]; secCount=0;
+    }
+  };
+
+  flat.forEach(p=>{
+    if(p.tag==='table'){
+      flush();
+      pages.push({paragraphs:[p]});
+      return;
+    }
+    const isHeader=(p.tag==='h1'||p.tag==='h2');
+    if(isHeader){
+      if(secCount>=SECTIONS_PER_PAGE) flush();
+      secCount++;
+    }
+    cur.push(p);
+  });
+  flush();
+  return pages;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   COVER PAGE — inline editable fields (CUT style)
+   ═══════════════════════════════════════════════════════════════ */
+function buildCoverPage(pageEl, dims){
+  const {wpx}=dims;
+  const f=Math.max(7,Math.min(12,wpx/26));
+
+  const wrap=document.createElement('div');
+  wrap.className='cover-wrap';
+
+  function cfield(label,key,placeholder,fontSize,cls){
+    const d=document.createElement('div');
+    d.className='cfield';
+    const l=document.createElement('div');
+    l.className='cfield-label'; l.textContent=label;
+    const inp=document.createElement('input');
+    inp.type='text'; inp.className=cls||'cfield-input';
+    inp.placeholder=placeholder;
+    inp.value=state.cover[key]||'';
+    inp.style.fontSize=(fontSize||f)+'px';
+    inp.setAttribute('data-testid','cover-'+key);
+    inp.addEventListener('input',()=>{state.cover[key]=inp.value;});
+    d.appendChild(l); d.appendChild(inp);
+    return d;
+  }
+
+  const hdr=document.createElement('div');
+  hdr.className='cover-header';
+  hdr.style.fontSize=(f*0.85)+'px';
+  hdr.textContent='📘 Módulo de Autoinstrucción';
+  wrap.appendChild(hdr);
+
+  wrap.appendChild(cfield('Centro Educativo','school','C.E.B.G. Barrigón',f*0.9));
+  wrap.appendChild(cfield('Materia','subtitle','Lengua Extranjera (Inglés)',f*0.9));
+
+  const row1=document.createElement('div');
+  row1.className='cover-row';
+  row1.appendChild(cfield('Grado','grade','4°',f));
+  row1.appendChild(cfield('Trimestre / Año','term','II Trimestre · 2026',f*0.85));
+  wrap.appendChild(row1);
+
+  wrap.appendChild(cfield('Nombre del Docente','teacher','José White',f*0.9));
+
+  const temaWrap=document.createElement('div');
+  temaWrap.className='cover-tema';
+  const temaLbl=document.createElement('div');
+  temaLbl.className='cover-tema-label'; temaLbl.textContent='Tema del Módulo';
+  const temaInp=document.createElement('input');
+  temaInp.type='text'; temaInp.className='cfield-tema';
+  temaInp.placeholder='Escribe el título aquí';
+  temaInp.value=state.cover.title||'';
+  temaInp.style.fontSize=(f*1.35)+'px';
+  temaInp.setAttribute('data-testid','cover-title');
+  temaInp.addEventListener('input',()=>{state.cover.title=temaInp.value;});
+  temaWrap.appendChild(temaLbl); temaWrap.appendChild(temaInp);
+  wrap.appendChild(temaWrap);
+
+  const nomWrap=document.createElement('div');
+  nomWrap.className='cover-nombre';
+  const nomLbl=document.createElement('div');
+  nomLbl.className='cover-nombre-label'; nomLbl.textContent='Nombre del Estudiante';
+  const nomInp=document.createElement('input');
+  nomInp.type='text'; nomInp.className='cfield-nombre';
+  nomInp.placeholder='_______________________________';
+  nomInp.value=state.cover.studentname||'';
+  nomInp.style.fontSize=f+'px';
+  nomInp.setAttribute('data-testid','cover-studentname');
+  nomInp.addEventListener('input',()=>{state.cover.studentname=nomInp.value;});
+  nomWrap.appendChild(nomLbl); nomWrap.appendChild(nomInp);
+  wrap.appendChild(nomWrap);
+
+  pageEl.appendChild(wrap);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   BOOKLET IMPOSITION — only used at print time
+   Pads to multiple of 4 with __blank pages, reorders for centerfold
+   ═══════════════════════════════════════════════════════════════ */
+function bookletImposition(pages){
+  const blank=()=>({paragraphs:[],pageNum:'',__blank:true});
+  const ps=[...pages];
+  while(ps.length%4!==0) ps.push(blank());
+  const N=ps.length,sheets=[];
+  let lo=0,hi=N-1;
+  while(lo<hi){
+    sheets.push(ps[hi]); sheets.push(ps[lo]); lo++;hi--;
+    sheets.push(ps[lo]); sheets.push(ps[hi]); lo++;hi--;
+  }
+  return sheets;
+}
+
+/* compute pages-to-show in preview (add booklet blanks at end for folleto) */
+function getPreviewPages(){
+  const pages=[...state.pages];
+  if(state.layout==='folleto'){
+    while(pages.length%4!==0){
+      pages.push({pageNum:'',__blank:true,paragraphs:[]});
+    }
+  }
+  return pages;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   RENDER
+   ═══════════════════════════════════════════════════════════════ */
+function render(){
+  const area=document.getElementById('preview-area');
+  area.innerHTML='';
+
+  if(state.pages.length===0){ showEmptyState(); return; }
+
+  const dims=pageDims(state.paper,state.layout);
+  const {wpx,hpx,wmm,hmm}=dims;
+  const scale=getScale(wpx);
+
+  const fontPx  = state.fontSize*(96/72);
+  const marginPx= state.margin*MM_TO_PX;
+
+  const previewPages=getPreviewPages();
+  const total=previewPages.length;
+  const contentCount=state.pages.filter(p=>!p.__cover).length;
+
+  document.getElementById('page-info').textContent=
+    total+(total===1?' página':' páginas')+
+    (state.layout==='folleto'?` (folleto · ${contentCount} contenido + portada)`:'');
+
+  previewPages.forEach((pg,absIdx)=>{
+    const unit=document.createElement('div');
+    unit.className='page-unit';
+    unit.dataset.pageIdx=absIdx;
+
+    const isCover=!!pg.__cover;
+    const isBlank=!!pg.__blank;
+
+    // Badge
+    const badge=document.createElement('div');
+    badge.className='page-badge';
+    badge.textContent = isCover
+      ? `PORTADA · ${wmm.toFixed(0)}×${hmm}mm`
+      : isBlank
+        ? `Página en blanco · ${wmm.toFixed(0)}×${hmm}mm`
+        : `Página ${absIdx+1} de ${total}  ·  ${wmm.toFixed(0)}×${hmm}mm`;
+    unit.appendChild(badge);
+
+    // Scale wrapper holds the scaled box in document flow
+    const scaledW=Math.round(wpx*scale);
+    const scaledH=Math.round(hpx*scale);
+    const scaleWrap=document.createElement('div');
+    scaleWrap.className='page-scale-wrap';
+    scaleWrap.style.width=scaledW+'px';
+    scaleWrap.style.height=scaledH+'px';
+
+    // Real-size page, scaled via transform
+    const page=document.createElement('div');
+    page.className='print-page';
+    page.dataset.pageIdx=absIdx;
+    if(isBlank) page.classList.add('blank-page');
+    page.style.width=wpx+'px';
+    page.style.height=hpx+'px';
+    page.style.transform=`scale(${scale})`;
+
+    if(isCover){
+      buildCoverPage(page, dims);
+    } else if(isBlank){
+      const lbl=document.createElement('div');
+      lbl.className='blank-label';
+      lbl.textContent='(en blanco)';
+      page.appendChild(lbl);
+    } else {
+      const content=buildEditableContent(pg, absIdx, fontPx, marginPx);
+      page.appendChild(content);
+
+      const hint=document.createElement('div');
+      hint.className='edit-hint';
+      hint.textContent='✏️ Toca para editar · Enter baja líneas a la siguiente página';
+      page.appendChild(hint);
+    }
+
+    // Page number stamp — skip on cover and blank
+    if(!isCover && !isBlank){
+      const stamp=document.createElement('div');
+      stamp.className='page-stamp';
+      stamp.style.fontSize=(fontPx*0.8)+'px';
+      stamp.textContent=String(absIdx+1);
+      page.appendChild(stamp);
+    }
+
+    scaleWrap.appendChild(page);
+    unit.appendChild(scaleWrap);
+
+    // Move strip — only between editable (non-blank) pages, not after cover-only
+    const nextPg=previewPages[absIdx+1];
+    if(!isCover && !isBlank && nextPg && !nextPg.__cover){
+      const strip=buildMoveStrip(pg, nextPg, absIdx, scaledW);
+      unit.appendChild(strip);
+    }
+
+    area.appendChild(unit);
+
+    // Post-paint: overflow detection (skip cover & blank)
+    if(!isCover && !isBlank){
+      requestAnimationFrame(()=>checkOverflow(page));
+    }
+  });
+
+  // Status post-paint
+  setTimeout(()=>{
+    const ov=document.querySelectorAll('.print-page.overflowing').length;
+    if(ov>0) setStatus(ov+' página'+(ov>1?'s':'')+' con desbordamiento — escribe o usa los botones ↓','warn');
+    else     setStatus(total+' páginas listas','ok');
+  },80);
+}
+
+function showEmptyState(){
+  document.getElementById('preview-area').innerHTML=`
+    <div id="empty-state" style="text-align:center;padding:60px 20px;color:var(--text2);">
+      <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" style="margin:0 auto 14px;display:block;opacity:.25"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <h2 style="font-size:16px;font-weight:600;margin-bottom:6px;color:var(--text);">Ningún documento cargado</h2>
+      <p style="font-size:13px;">Importa un PDF o Word desde el panel izquierdo.</p>
+    </div>`;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   BUILD EDITABLE CONTENT — paragraphs with ↑/↓ buttons,
+   contenteditable, debounced overflow detection.
+   ═══════════════════════════════════════════════════════════════ */
+function buildEditableContent(pg, pageIdx, fontPx, marginPx){
+  const content=document.createElement('div');
+  content.className='page-content';
+  content.dataset.pageIdx=pageIdx;
+  content.contentEditable='true';
+  content.spellcheck=false;
+  content.style.setProperty('--page-fontsize-px', fontPx+'px');
+  content.style.setProperty('--page-margin-px',   marginPx+'px');
+  content.style.setProperty('--page-lh',          state.lineHeight);
+  content.setAttribute('data-testid','page-content-'+pageIdx);
+
+  (pg.paragraphs||[]).forEach(para=>{
+    const wrap=buildParaWrap(para, pageIdx);
+    content.appendChild(wrap);
+  });
+
+  // Re-render and propagate overflow forward. Only call when overflow occurs.
+  let timer=null;
+  const runOverflowAndRender=()=>{
+    syncContentToModel(content, pg);
+    const pageIdx=state.pages.indexOf(pg);
+    render();
+    requestAnimationFrame(()=>{
+      // Cascade: keep splitting overflow forward until stable (max 10 iter)
+      let anyMoved=false;
+      for(let iter=0; iter<10; iter++){
+        let moved=false;
+        for(let i=pageIdx; i<state.pages.length; i++){
+          const p=state.pages[i];
+          if(p.__cover||p.__blank) continue;
+          if(handleOverflowSplit(p)){ moved=true; anyMoved=true; render(); break; }
+        }
+        if(!moved) break;
+      }
+      // If content moved forward, drop cursor at the start of the next page
+      // so the user keeps typing in the natural continuation.
+      if(anyMoved) focusEditablePageAtStart(pageIdx+1);
+      else         focusEditablePage(pageIdx);
+    });
+  };
+
+  // Quick overflow probe — doesn't re-render, just returns true/false
+  const hasVisualOverflow=()=> content.scrollHeight > content.clientHeight + 4;
+
+  // Debounced input handler: only react if content actually overflows.
+  // For regular typing that fits inside the page, leave the DOM untouched
+  // so the cursor stays exactly where the user put it.
+  content.addEventListener('input',()=>{
+    if(timer) clearTimeout(timer);
+    timer=setTimeout(()=>{
+      if(hasVisualOverflow()){
+        runOverflowAndRender();
+      } else {
+        // Just keep model in sync silently; refresh overflow badge state
+        syncContentToModel(content, pg);
+        checkOverflow(content.parentElement);
+      }
+    }, OVERFLOW_DEBOUNCE_MS);
+  });
+
+  // Enter / Backspace / Delete: react immediately if they caused overflow.
+  // No re-render unless overflow is real → typing flow stays continuous.
+  content.addEventListener('keyup',e=>{
+    if(e.key!=='Enter' && e.key!=='Backspace' && e.key!=='Delete') return;
+    if(timer){ clearTimeout(timer); timer=null; }
+    requestAnimationFrame(()=>{
+      if(hasVisualOverflow()){
+        runOverflowAndRender();
+      } else {
+        // No overflow — just refresh visual state without touching the DOM
+        checkOverflow(content.parentElement);
+      }
+    });
+  });
+
+  // On blur: sync model and re-evaluate. Re-render only if a split happens.
+  content.addEventListener('blur',()=>{
+    if(timer){ clearTimeout(timer); timer=null; }
+    syncContentToModel(content, pg);
+    if(hasVisualOverflow()){
+      const moved=handleOverflowSplit(pg);
+      if(moved) render();
+      else      checkOverflow(content.parentElement);
+    } else {
+      checkOverflow(content.parentElement);
+    }
+  });
+
+  return content;
+}
+
+function buildParaWrap(para, pageIdx){
+  const wrap=document.createElement('div');
+  wrap.className='para-wrap';
+  wrap.dataset.paraId=para.id;
+  wrap.dataset.tag=para.tag;
+
+  // Render the paragraph HTML inline (no extra wrapping element from the saved html)
+  wrap.insertAdjacentHTML('afterbegin', para.html||'');
+
+  return wrap;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SYNC: read DOM back into model
+   Each .para-wrap → one paragraph. Plain text typed at top level
+   (e.g., Enter that created a div without our wrap class) becomes
+   new paragraphs at the position it appears.
+   ═══════════════════════════════════════════════════════════════ */
+function syncContentToModel(contentEl, pg){
+  const newParas=[];
+  Array.from(contentEl.childNodes).forEach(node=>{
+    if(node.nodeType===3){
+      const t=(node.textContent||'').trim();
+      if(t) newParas.push({id:newId(),html:`<p>${esc(t)}</p>`,tag:'p'});
+      return;
+    }
+    if(node.nodeType!==1) return;
+    if(node.classList&&node.classList.contains('para-wrap')){
+      // Pull the inner content excluding .para-btns
+      const clone=node.cloneNode(true);
+      clone.querySelectorAll('.para-btns').forEach(b=>b.remove());
+      // The wrap directly contained the original block element; restore from clone
+      const inner=clone.innerHTML.trim();
+      if(inner){
+        const oldId=node.dataset.paraId;
+        const tag=node.dataset.tag||'p';
+        // If the inner HTML is just the original block (e.g. <p>...</p>) keep as-is.
+        // If user added line breaks creating multiple <div>s inside the wrap, split.
+        const tmp=document.createElement('div');
+        tmp.innerHTML=inner;
+        const children=Array.from(tmp.childNodes).filter(n=>!(n.nodeType===3 && !n.textContent.trim()));
+        if(children.length>1){
+          children.forEach((c,i)=>{
+            if(c.nodeType===3){
+              const t=(c.textContent||'').trim();
+              if(t) newParas.push({id:newId(),html:`<p>${esc(t)}</p>`,tag:'p'});
+            } else {
+              const html=c.outerHTML.trim();
+              if(html){
+                newParas.push({
+                  id:(i===0&&oldId)?oldId:newId(),
+                  html,
+                  tag:c.tagName.toLowerCase()
+                });
+              }
+            }
+          });
+        } else {
+          newParas.push({id:oldId||newId(),html:inner,tag});
+        }
+      }
+      return;
+    }
+    // Top-level node not wrapped — typical when user pressed Enter
+    // contenteditable browsers wrap new lines in <div> or <p>
+    const html=node.outerHTML.trim();
+    if(html){
+      newParas.push({
+        id:newId(),
+        html,
+        tag:(node.tagName||'p').toLowerCase()
+      });
+    }
+  });
+
+  pg.paragraphs = newParas;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   OVERFLOW SPLIT — move paragraphs visually outside page bounds
+   into the next page (creating it if needed).
+   Returns true if any movement happened.
+   ═══════════════════════════════════════════════════════════════ */
+function handleOverflowSplit(pg){
+  const idx=state.pages.indexOf(pg);
+  if(idx===-1) return false;
+
+  const content=document.querySelector(`.page-content[data-page-idx="${idx}"]`);
+  if(!content) return false;
+
+  const wraps=Array.from(content.querySelectorAll(':scope > .para-wrap'));
+  if(!wraps.length) return false;
+
+  // Use offsetTop/offsetHeight (layout-based, immune to transform scale)
+  const limit=content.clientHeight; // inner height of the box
+  const overflowing=[];
+  wraps.forEach(w=>{
+    const top=w.offsetTop;
+    const bottom=top + w.offsetHeight;
+    // A para is "outside" when its top is at or past the limit, or it extends well past
+    if(top >= limit - 2 || bottom > limit + 4) overflowing.push(w);
+  });
+
+  // If only 1 paragraph and it overflows the page, we can't move it (it's the only content)
+  if(overflowing.length===0) return false;
+  if(overflowing.length===wraps.length && wraps.length===1) return false;
+  // Never move ALL paragraphs (leave at least the first one)
+  if(overflowing.length===wraps.length) overflowing.shift();
+
+  // Map DOM wraps → model paragraphs
+  const moveIds=overflowing.map(w=>w.dataset.paraId);
+  const moveParas=pg.paragraphs.filter(p=>moveIds.includes(p.id));
+  if(!moveParas.length) return false;
+
+  pg.paragraphs=pg.paragraphs.filter(p=>!moveIds.includes(p.id));
+
+  // Get-or-create next page
+  let next=state.pages[idx+1];
+  if(!next || next.__cover){
+    next={pageNum:idx+2,paragraphs:[]};
+    state.pages.splice(idx+1,0,next);
+  } else if(next.__blank){
+    // replace blank with new content page
+    next={pageNum:next.pageNum,paragraphs:[]};
+    state.pages.splice(idx+1,1,next);
+  }
+  next.paragraphs=[...moveParas, ...(next.paragraphs||[])];
+
+  renumberPages();
+  showToast('↓ Texto movido a página siguiente');
+  return true;
+}
+
+function checkOverflow(pageEl){
+  if(!pageEl) return;
+  const content=pageEl.querySelector('.page-content');
+  if(!content){
+    pageEl.classList.remove('overflowing');
+    return;
+  }
+  const isOv = content.scrollHeight > content.clientHeight + 2;
+  pageEl.classList.toggle('overflowing', isOv);
+
+  // Mark individual outside paragraphs
+  const limit=content.clientHeight;
+  content.querySelectorAll(':scope > .para-wrap').forEach(w=>{
+    w.classList.toggle('outside-bounds', w.offsetTop >= limit - 2);
+  });
+
+  let badge=pageEl.querySelector('.overflow-badge');
+  if(isOv && !badge){
+    badge=document.createElement('div');
+    badge.className='overflow-badge';
+    badge.textContent='▼ Desbordado — escribe Enter o usa ↓ para bajar párrafos';
+    pageEl.appendChild(badge);
+  } else if(!isOv && badge){
+    badge.remove();
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   MOVE STRIP — section-level controls between two consecutive pages
+   ═══════════════════════════════════════════════════════════════ */
+function buildMoveStrip(pgA, pgB, idxA, stripW){
+  const strip=document.createElement('div');
+  strip.className='move-strip';
+  strip.style.width=stripW+'px';
+  strip.dataset.between=idxA+'-'+(idxA+1);
+
+  const label=document.createElement('div');
+  label.className='ms-label';
+  label.textContent='↕ Mover secciones entre páginas';
+  strip.appendChild(label);
+
+  const aHasContent = pgA.paragraphs && pgA.paragraphs.length>0;
+  const bHasContent = pgB.paragraphs && pgB.paragraphs.length>0;
+  const bIsEmpty    = !pgB.__cover && !bHasContent;
+
+  if(aHasContent){
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='move-btn';
+    btn.innerHTML='⬇ Bajar última sección';
+    btn.setAttribute('data-testid','section-down-'+idxA);
+    btn.addEventListener('click',()=>moveLastSectionDown(idxA));
+    strip.appendChild(btn);
+  }
+
+  if(bHasContent){
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='move-btn';
+    btn.innerHTML='⬆ Subir primera sección';
+    btn.setAttribute('data-testid','section-up-'+idxA);
+    btn.addEventListener('click',()=>moveFirstSectionUp(idxA));
+    strip.appendChild(btn);
+  }
+
+  if(bIsEmpty){
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='move-btn del-page';
+    btn.innerHTML='🗑 Eliminar página vacía';
+    btn.setAttribute('data-testid','delete-empty-'+idxA);
+    btn.addEventListener('click',()=>{
+      state.pages.splice(idxA+1,1);
+      renumberPages();
+      render();
+      showToast('Página vacía eliminada');
+    });
+    strip.appendChild(btn);
+  }
+
+  return strip;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SECTION operations — a "section" = run of consecutive paragraphs
+   that begins with an h1/h2 and ends just before the next h1/h2.
+   Non-header paragraphs at the beginning belong to an implicit
+   "leading section".
+   ═══════════════════════════════════════════════════════════════ */
+function getSectionRanges(paragraphs){
+  // Returns array of [startIdx, endIdxExclusive]
+  const ranges=[];
+  let start=0;
+  for(let i=0;i<paragraphs.length;i++){
+    const t=paragraphs[i].tag;
+    if((t==='h1'||t==='h2') && i>start){
+      ranges.push([start,i]);
+      start=i;
+    }
+  }
+  if(start<paragraphs.length) ranges.push([start,paragraphs.length]);
+  return ranges;
+}
+
+function moveLastSectionDown(idxA){
+  const pgA=state.pages[idxA];
+  if(!pgA || !pgA.paragraphs.length) return;
+  const ranges=getSectionRanges(pgA.paragraphs);
+  if(!ranges.length) return;
+
+  // If only one section, move the whole page content; but skip if it'd empty pgA
+  let [s,e] = ranges[ranges.length-1];
+  if(ranges.length===1 && s===0){
+    // Only one section — move just the last paragraph instead
+    s=pgA.paragraphs.length-1;
+  }
+  const moved = pgA.paragraphs.slice(s,e);
+  pgA.paragraphs = pgA.paragraphs.slice(0,s);
+
+  // get-or-create next page
+  let next=state.pages[idxA+1];
+  if(!next || next.__cover){
+    next={paragraphs:[]};
+    state.pages.splice(idxA+1,0,next);
+  } else if(next.__blank){
+    next={paragraphs:[]};
+    state.pages.splice(idxA+1,1,next);
+  }
+  next.paragraphs=[...moved, ...(next.paragraphs||[])];
+  renumberPages();
+  render();
+  showToast('⬇ Sección movida a la siguiente página');
+}
+
+function moveFirstSectionUp(idxA){
+  const pgB=state.pages[idxA+1];
+  const pgA=state.pages[idxA];
+  if(!pgB || !pgB.paragraphs.length) return;
+  if(!pgA || pgA.__cover) return;
+
+  const ranges=getSectionRanges(pgB.paragraphs);
+  if(!ranges.length) return;
+  let [s,e]=ranges[0];
+  if(ranges.length===1 && e===pgB.paragraphs.length){
+    // Only one section — move first paragraph only
+    e=1;
+  }
+  const moved=pgB.paragraphs.slice(s,e);
+  pgB.paragraphs=pgB.paragraphs.slice(e);
+
+  pgA.paragraphs=[...pgA.paragraphs, ...moved];
+
+  // Clean up empty pgB
+  if(pgB.paragraphs.length===0){
+    state.pages.splice(idxA+1,1);
+  }
+  renumberPages();
+  render();
+  showToast('⬆ Sección movida a la página anterior');
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   MOVE single paragraph up/down
+   ═══════════════════════════════════════════════════════════════ */
+function moveParagraph(pageIdx, paraId, dir){
+  const pg=state.pages[pageIdx];
+  if(!pg) return;
+  const pIdx=pg.paragraphs.findIndex(p=>p.id===paraId);
+  if(pIdx===-1) return;
+  const [para]=pg.paragraphs.splice(pIdx,1);
+
+  if(dir==='down'){
+    let next=state.pages[pageIdx+1];
+    if(!next || next.__cover){
+      next={paragraphs:[]};
+      state.pages.splice(pageIdx+1,0,next);
+    } else if(next.__blank){
+      next={paragraphs:[]};
+      state.pages.splice(pageIdx+1,1,next);
+    }
+    next.paragraphs.unshift(para);
+    showToast('↓ Párrafo bajado');
+  } else { // up
+    const prev=state.pages[pageIdx-1];
+    if(!prev || prev.__cover){
+      // Re-insert and bail
+      pg.paragraphs.splice(pIdx,0,para);
+      showToast('Ya está en la primera página');
+      return;
+    }
+    prev.paragraphs.push(para);
+    showToast('↑ Párrafo subido');
+  }
+
+  // Remove now-empty page (but never remove cover or last content if only one)
+  if(pg.paragraphs.length===0 && !pg.__cover){
+    state.pages.splice(pageIdx,1);
+  }
+  renumberPages();
+  render();
+}
+
+function renumberPages(){
+  state.pages.forEach((p,i)=>{ p.pageNum = i+1; });
+}
+
+/* Focus an editable page after re-render and place cursor at end */
+function focusEditablePage(pageIdx){
+  if(pageIdx<0 || pageIdx>=state.pages.length) return;
+  // If page no longer exists (e.g., merged), pick nearest valid
+  while(pageIdx<state.pages.length && (state.pages[pageIdx].__cover || state.pages[pageIdx].__blank)){
+    pageIdx++;
+  }
+  if(pageIdx>=state.pages.length) return;
+  const content=document.querySelector(`.page-content[data-page-idx="${pageIdx}"]`);
+  if(!content) return;
+  content.focus({preventScroll:false});
+  // Place caret at end
+  const range=document.createRange();
+  range.selectNodeContents(content);
+  range.collapse(false);
+  const sel=window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+/* Focus an editable page after re-render and place cursor at the very start */
+function focusEditablePageAtStart(pageIdx){
+  if(pageIdx<0 || pageIdx>=state.pages.length){
+    focusEditablePage(pageIdx-1);
+    return;
+  }
+  while(pageIdx<state.pages.length && (state.pages[pageIdx].__cover || state.pages[pageIdx].__blank)){
+    pageIdx++;
+  }
+  if(pageIdx>=state.pages.length) return;
+  const content=document.querySelector(`.page-content[data-page-idx="${pageIdx}"]`);
+  if(!content) return;
+  content.focus({preventScroll:false});
+  const firstWrap=content.querySelector('.para-wrap');
+  const range=document.createRange();
+  if(firstWrap){
+    range.selectNodeContents(firstWrap);
+    range.collapse(true);
+  } else {
+    range.selectNodeContents(content);
+    range.collapse(true);
+  }
+  const sel=window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  // Scroll the new page into view smoothly
+  content.scrollIntoView({behavior:'smooth', block:'center'});
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PAGE ACTIONS
+   ═══════════════════════════════════════════════════════════════ */
+function addBlankPage(){
+  state.pages.push({paragraphs:[],pageNum:state.pages.length+1,__userBlank:true});
+  // __userBlank: an empty content page the user inserted; appears like normal content page
+  // For simplicity treat as a normal empty paragraph-less page (editable).
+  delete state.pages[state.pages.length-1].__userBlank;
+  // Above two lines: just leave it as a regular empty content page so user can type in it.
+  // No need to mark it specially.
+  state.pages[state.pages.length-1].paragraphs=[{id:newId(),html:'<p><br></p>',tag:'p'}];
+  render();
+  showToast('Página en blanco insertada al final');
+}
+
+function clearAllContent(){
+  if(!confirm('¿Eliminar todo el contenido?')) return;
+  state.pages=[];
+  render();
+  setStatus('Contenido limpiado','idle');
+  ['btn-print','btn-add','btn-clear','btn-export-word'].forEach(id=>{
+    const el=document.getElementById(id); if(el) el.disabled=true;
+  });
+}
+
+function enableControls(){
+  ['btn-print','btn-add','btn-clear','btn-export-word'].forEach(id=>{
+    const el=document.getElementById(id); if(el) el.disabled=false;
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   STYLE CONTROLS
+   ═══════════════════════════════════════════════════════════════ */
+function setupControls(){
+  document.getElementById('ctrl-font').addEventListener('input',function(){
+    state.fontSize=parseFloat(this.value);
+    document.getElementById('val-font').textContent=state.fontSize+'pt';
+    applyStylesLive();
+  });
+  document.getElementById('ctrl-margin').addEventListener('input',function(){
+    state.margin=parseInt(this.value);
+    document.getElementById('val-margin').textContent=state.margin+'mm';
+    applyStylesLive();
+  });
+  document.getElementById('ctrl-line').addEventListener('input',function(){
+    state.lineHeight=parseFloat(this.value).toFixed(1);
+    document.getElementById('val-line').textContent=state.lineHeight;
+    applyStylesLive();
+  });
+  document.querySelectorAll('input[name=layout]').forEach(radio=>{
+    radio.addEventListener('change',()=>{
+      state.layout=radio.value;
+      document.querySelectorAll('.layout-opt').forEach(el=>el.classList.remove('selected'));
+      radio.closest('.layout-opt').classList.add('selected');
+      // Show order toggle only for folleto
+      const wrap=document.getElementById('word-order-wrap');
+      if(wrap) wrap.style.display=state.layout==='folleto'?'flex':'none';
+      render();
+    });
+  });
+
+  // Re-render on resize, but ONLY if the viewport WIDTH changed.
+  // Also: never re-render while a contenteditable page is focused, so the
+  // mobile soft-keyboard opening (which only shrinks height) cannot blow
+  // away the cursor while the user is editing.
+  let rt=null;
+  let lastWidth=window.innerWidth;
+  const onResize=()=>{
+    const w=window.innerWidth;
+    if(w===lastWidth) return;
+    lastWidth=w;
+    if(rt) clearTimeout(rt);
+    rt=setTimeout(()=>{
+      const active=document.activeElement;
+      if(active && active.classList && active.classList.contains('page-content')){
+        return;
+      }
+      if(hasContent()) render();
+    }, 200);
+  };
+  window.addEventListener('resize',onResize);
+  // Some Chrome Android versions only fire visualViewport.resize when the
+  // soft keyboard appears. We attach there too — but we don't care about
+  // visualViewport height changes; we only re-render on real width changes
+  // when no edit is in progress.
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize',onResize);
+  }
+}
+
+function applyStylesLive(){
+  const fontPx=state.fontSize*(96/72);
+  const marginPx=state.margin*MM_TO_PX;
+  document.querySelectorAll('.page-content').forEach(c=>{
+    c.style.setProperty('--page-fontsize-px',fontPx+'px');
+    c.style.setProperty('--page-margin-px',marginPx+'px');
+    c.style.setProperty('--page-lh',state.lineHeight);
+  });
+  setTimeout(()=>{
+    document.querySelectorAll('.print-page').forEach(p=>checkOverflow(p));
+  },80);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PRINT — booklet imposition for folleto, else direct
+   ═══════════════════════════════════════════════════════════════ */
+function doPrint(){
+  if(!hasContent() && !state.cover.title){
+    showToast('No hay contenido para imprimir');
+    return;
+  }
+
+  if(state.layout==='folleto'){
+    const original=state.pages;
+    const imposed=bookletImposition([...state.pages]);
+    state.pages=imposed;
+
+    const p=PAPER[state.paper];
+    const root=document.documentElement;
+    const prev={
+      sw:root.style.getPropertyValue('--sheet-w'),
+      sh:root.style.getPropertyValue('--sheet-h'),
+      pw:root.style.getPropertyValue('--panel-w'),
+      ph:root.style.getPropertyValue('--panel-h')
+    };
+    root.style.setProperty('--sheet-w',  p.w + 'mm');
+    root.style.setProperty('--sheet-h',  p.h + 'mm');
+    root.style.setProperty('--panel-w',  (p.w/2) + 'mm');
+    root.style.setProperty('--panel-h',  p.h + 'mm');
+
+    render();
+    setTimeout(()=>{
+      // Wrap pairs of consecutive .page-unit into REAL <table><tr><td>...</td></tr></table>
+      // Real tables are rendered atomically by Chrome Android print — both cells
+      // always end up on the same physical sheet.
+      const area=document.getElementById('preview-area');
+      const units=Array.from(area.querySelectorAll(':scope > .page-unit'));
+      const tables=[];
+      for(let i=0;i<units.length;i+=2){
+        const tbl=document.createElement('table');
+        tbl.className='print-sheet';
+        tbl.setAttribute('cellspacing','0');
+        tbl.setAttribute('cellpadding','0');
+        const tr=document.createElement('tr');
+        const td1=document.createElement('td');
+        td1.className='sheet-cell';
+        td1.appendChild(units[i]);
+        tr.appendChild(td1);
+        if(units[i+1]){
+          const td2=document.createElement('td');
+          td2.className='sheet-cell';
+          td2.appendChild(units[i+1]);
+          tr.appendChild(td2);
+        }
+        tbl.appendChild(tr);
+        area.appendChild(tbl);
+        tables.push(tbl);
+      }
+
+      // Unwrap using the afterprint event (fires AFTER mobile Chrome captures the DOM)
+      const restore=()=>{
+        window.removeEventListener('afterprint',restore);
+        tables.forEach(tbl=>{
+          tbl.querySelectorAll(':scope > tbody > tr > .sheet-cell, :scope > tr > .sheet-cell').forEach(cell=>{
+            while(cell.firstChild) area.appendChild(cell.firstChild);
+          });
+          tbl.remove();
+        });
+        // Restore prior CSS vars
+        ['sw:--sheet-w','sh:--sheet-h','pw:--panel-w','ph:--panel-h'].forEach(pair=>{
+          const [k,v]=pair.split(':');
+          if(prev[k]) root.style.setProperty(v, prev[k]);
+          else root.style.removeProperty(v);
+        });
+        state.pages=original;
+        render();
+      };
+      window.addEventListener('afterprint',restore,{once:true});
+      // Safety net: if afterprint never fires (some Android versions), restore after 60s
+      setTimeout(()=>{ if(area.querySelector('.print-sheet')) restore(); }, 60000);
+
+      window.print();
+    },300);
+  } else {
+    window.print();
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   EXPORT TO WORD (.docx)
+   Each booklet sheet becomes a Word page (portrait letter) containing
+   a 2-cell table → exactly the same imposition as the PDF.
+   Non-folleto layouts: one page-unit per Word page.
+   ═══════════════════════════════════════════════════════════════ */
+function loadDocxLib(){
+  return new Promise((res,rej)=>{
+    if(typeof docx!=='undefined') return res();
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js';
+    s.onload=()=>res();
+    s.onerror=()=>rej(new Error('No se pudo cargar la librería Word'));
+    document.head.appendChild(s);
+  });
+}
+
+function sanitizeFilename(name){
+  return (name||'folleto').replace(/[^a-zA-Z0-9_\-\sñÑáéíóúÁÉÍÓÚ]/g,'').trim().replace(/\s+/g,'_').slice(0,80) || 'folleto';
+}
+
+function downloadBlob(blob,filename){
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url; a.download=filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);},120);
+}
+
+/* Sanitize text for Word XML — removes control characters and problematic Unicode
+   that cause "Xml parsing error" in Word. Keeps emojis by converting them to
+   their text description in brackets, or simply strips XML-illegal chars. */
+function sanitizeWordText(str){
+  if(!str) return '';
+  // Remove XML-illegal control characters (except tab \x09, LF \x0A, CR \x0D)
+  // These are chars in ranges \x00-\x08, \x0B, \x0C, \x0E-\x1F, \x7F
+  let s = str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+  // Replace non-breaking spaces and other whitespace variants with regular space
+  s = s.replace(/[\u00A0\u202F\u2009\u2007\u2008]/g, ' ');
+  // Remove Private Use Area characters (emojis from custom fonts like the cashier icon)
+  // that docx.js cannot encode: U+E000–U+F8FF, U+F0000–U+FFFFF, U+100000–U+10FFFF (PUA)
+  s = s.replace(/[\uE000-\uF8FF]/g, '');
+  // Trim
+  return s.trim();
+}
+
+/* Convert one HTML paragraph node into a docx Paragraph object */
+function htmlParaToDocx(html){
+  const d=docx;
+  const tmp=document.createElement('div');
+  tmp.innerHTML=html||'';
+  const node=tmp.firstElementChild;
+  if(!node){
+    const t=sanitizeWordText(tmp.textContent||'');
+    return t ? new d.Paragraph({text:t}) : null;
+  }
+  const tag=node.tagName.toLowerCase();
+  const text=sanitizeWordText(node.textContent||'');
+  if(!text && tag!=='br') return null;
+  let heading;
+  if(tag==='h1') heading=d.HeadingLevel.HEADING_1;
+  else if(tag==='h2') heading=d.HeadingLevel.HEADING_2;
+  else if(tag==='h3') heading=d.HeadingLevel.HEADING_3;
+  // Preserve bold/italic runs if the node has mixed inline elements
+  const runs=[];
+  node.childNodes.forEach(child=>{
+    if(child.nodeType===3){
+      const t=sanitizeWordText(child.textContent||'');
+      if(t) runs.push(new d.TextRun({text:t}));
+    } else if(child.nodeType===1){
+      const ct=child.tagName.toLowerCase();
+      const t=sanitizeWordText(child.textContent||'');
+      if(!t) return;
+      runs.push(new d.TextRun({
+        text:t,
+        bold: ct==='strong'||ct==='b',
+        italics: ct==='em'||ct==='i',
+      }));
+    }
+  });
+  if(runs.length){
+    return new d.Paragraph({children:runs, heading, spacing:{after:80}});
+  }
+  return new d.Paragraph({text, heading, spacing:{after:80}});
+}
+
+/* Convert HTML <table> → docx Table */
+function htmlTableToDocxTable(tableEl){
+  const d=docx;
+  const rows=[];
+  const trs=tableEl.querySelectorAll('tr');
+  for(const tr of trs){
+    const cellEls=tr.querySelectorAll('td,th');
+    const cells=[];
+    for(const cell of cellEls){
+      const t=sanitizeWordText(cell.textContent||'');
+      cells.push(new d.TableCell({
+        children:[new d.Paragraph({text:t||''})]
+      }));
+    }
+    if(cells.length) rows.push(new d.TableRow({children:cells}));
+  }
+  if(!rows.length) rows.push(new d.TableRow({children:[new d.TableCell({children:[new d.Paragraph('')]})]}));
+  return new d.Table({width:{size:100,type:d.WidthType.PERCENTAGE},rows});
+}
+
+/* Convert a logical page (cover / blank / content) to docx children */
+function pageToDocxChildren(pg){
+  const d=docx;
+  if(!pg) return [new d.Paragraph('')];
+  if(pg.__blank) return [new d.Paragraph({text:''})];
+  if(pg.__cover){
+    const c=state.cover;
+    const s=sanitizeWordText;
+    return [
+      new d.Paragraph({text:'Módulo de Autoinstrucción', alignment:d.AlignmentType.CENTER, heading:d.HeadingLevel.HEADING_2, spacing:{after:160}}),
+      new d.Paragraph({text:'Centro Educativo: '+s(c.school||''),spacing:{after:80}}),
+      new d.Paragraph({text:'Materia: '+s(c.subtitle||''),spacing:{after:80}}),
+      new d.Paragraph({text:'Grado: '+s(c.grade||'')+'     Trimestre / Año: '+s(c.term||''),spacing:{after:80}}),
+      new d.Paragraph({text:'Docente: '+s(c.teacher||''),spacing:{after:240}}),
+      new d.Paragraph({text:'TEMA DEL MÓDULO',alignment:d.AlignmentType.CENTER,spacing:{after:80}}),
+      new d.Paragraph({text:s(c.title||'_______________________________'),alignment:d.AlignmentType.CENTER,heading:d.HeadingLevel.HEADING_1,spacing:{after:240}}),
+      new d.Paragraph({text:'NOMBRE DEL ESTUDIANTE',alignment:d.AlignmentType.CENTER,spacing:{after:80}}),
+      new d.Paragraph({text:s(c.studentname||'_______________________________'),alignment:d.AlignmentType.CENTER}),
+    ];
+  }
+  const out=[];
+  for(const para of (pg.paragraphs||[])){
+    if(para.tag==='table'){
+      const tmp=document.createElement('div');
+      tmp.innerHTML=para.html||'';
+      const tEl=tmp.querySelector('table');
+      if(tEl) out.push(htmlTableToDocxTable(tEl));
+      continue;
+    }
+    const p=htmlParaToDocx(para.html);
+    if(p) out.push(p);
+  }
+  return out.length ? out : [new d.Paragraph('')];
+}
+
+async function doExportWord(){
+  if(!hasContent() && !state.cover.title){
+    showToast('No hay contenido para exportar');
+    return;
+  }
+  setLoading(true,'Generando archivo Word…');
+  try{
+    await loadDocxLib();
+    if(typeof docx==='undefined') throw new Error('Librería no disponible');
+    const d=docx;
+    const isBooklet=state.layout==='folleto';
+    // Reading order = checkbox checked (default) → no imposition
+    // Print order   = checkbox unchecked → apply booklet imposition
+    const readingOrder = !isBooklet || (document.getElementById('word-reading-order')?.checked !== false);
+    let pages=[...state.pages];
+    if(isBooklet && !readingOrder) pages=bookletImposition(pages);
+
+    // Page size: letter portrait = 12240 × 15840 twips (216×279mm)
+    // Legal portrait = 12240 × 20160 twips
+    const pageW=12240;
+    const pageH = state.paper==='legal' ? 20160 : 15840;
+    const pageSize={width:pageW, height:pageH, orientation:d.PageOrientation.PORTRAIT};
+    const sections=[];
+
+    const noBorder={style:d.BorderStyle.NONE, size:0, color:'FFFFFF'};
+    const divider ={style:d.BorderStyle.SINGLE, size:4, color:'CCCCCC'};
+    const sheetBorders={
+      top:noBorder, bottom:noBorder, left:noBorder, right:noBorder,
+      insideHorizontal:noBorder, insideVertical:divider
+    };
+
+    if(isBooklet && !readingOrder){
+      // PRINT ORDER: 2-column table per sheet (imposition already applied)
+      for(let i=0;i<pages.length;i+=2){
+        const left =pages[i];
+        const right=pages[i+1];
+        const cells=[
+          new d.TableCell({
+            children: pageToDocxChildren(left),
+            width:{size:50,type:d.WidthType.PERCENTAGE},
+            borders:{top:noBorder,bottom:noBorder,left:noBorder,right:noBorder},
+            margins:{top:200,bottom:200,left:200,right:200}
+          })
+        ];
+        if(right){
+          cells.push(new d.TableCell({
+            children: pageToDocxChildren(right),
+            width:{size:50,type:d.WidthType.PERCENTAGE},
+            borders:{top:noBorder,bottom:noBorder,left:noBorder,right:noBorder},
+            margins:{top:200,bottom:200,left:200,right:200}
+          }));
+        }
+        const sheetTable=new d.Table({
+          width:{size:100,type:d.WidthType.PERCENTAGE},
+          rows:[ new d.TableRow({children:cells}) ],
+          borders:sheetBorders
+        });
+        sections.push({
+          properties:{ page:{ size:pageSize, margin:{top:360,bottom:360,left:360,right:360} } },
+          children:[ sheetTable ]
+        });
+      }
+    } else {
+      // READING ORDER (default): one section per logical page, full width
+      // Easy to edit — normal Word document flow
+      for(const pg of pages){
+        sections.push({
+          properties:{ page:{ size:pageSize, margin:{top:720,bottom:720,left:720,right:720} } },
+          children: pageToDocxChildren(pg)
+        });
+      }
+    }
+
+    if(!sections.length){
+      sections.push({ properties:{page:{size:pageSize}}, children:[new d.Paragraph('')] });
+    }
+
+    const doc=new d.Document({ creator:'Print Ok', title: state.cover.title || 'Folleto', sections });
+    const blob=await d.Packer.toBlob(doc);
+    const orderTag = isBooklet ? (readingOrder ? '_Lectura' : '_Impresion') : '';
+    const fname=sanitizeFilename(state.cover.title || 'Folleto') + orderTag + '.docx';
+    downloadBlob(blob, fname);
+    showToast('✓ Word descargado: '+fname);
+  }catch(err){
+    console.error(err);
+    showToast('⚠ '+(err.message||'Error al generar Word'));
+  }
+  setLoading(false);
+}
+
+
+updateDimLabels();
+setupControls();
+// Show word order toggle by default since folleto is the default layout
+const wordOrderWrap=document.getElementById('word-order-wrap');
+if(wordOrderWrap && state.layout==='folleto') wordOrderWrap.style.display='flex';
+
+// Expose for testing
+window.__printOk = {state, render, handleOverflowSplit, moveParagraph,
+                   moveLastSectionDown, moveFirstSectionUp};
+</script>
+
+<script>
+// PWA manifest: external /manifest.json
+// Service Worker for offline
+if('serviceWorker' in navigator){
+  const swCode = `
+const CACHE='printok-v1';
+const ASSETS=[self.registration.scope];
+self.addEventListener('install',e=>{
+  e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
+});
+self.addEventListener('activate',e=>{
+  e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))));
+});
+self.addEventListener('fetch',e=>{
+  e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{
+    if(res.ok){const c=res.clone();caches.open(CACHE).then(cache=>cache.put(e.request,c));}
+    return res;
+  })));
+});
+`;
+  const swBlob = new Blob([swCode], {type:'application/javascript'});
+  const swUrl = URL.createObjectURL(swBlob);
+  navigator.serviceWorker.register(swUrl, {scope: './'})
+    .then(()=>console.log('Print Ok SW registered'))
+    .catch(e=>console.warn('SW error:',e));
+}
+</script>
+
+</body>
+</html>
