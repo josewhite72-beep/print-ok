@@ -403,7 +403,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:'Segoe 
       <strong>Importar PDF o Word</strong>
       <p>Arrastra aquí o toca para seleccionar<br><span style="font-size:10px;color:#9CA3AF">.pdf · .docx</span></p>
     </div>
-    <input type="file" id="file-input" accept=".pdf,.docx">
+    <input type="file" id="file-input" accept=".pdf,.docx,.PDF,.DOCX,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
     <div id="file-name"></div>
   </div>
 
@@ -594,6 +594,12 @@ dropZone.addEventListener('drop',e=>{e.preventDefault();dropZone.classList.remov
 async function handleFile(file){
   const ext=file.name.split('.').pop().toLowerCase();
   if(!['pdf','docx'].includes(ext)){showToast('Solo .pdf y .docx');return;}
+  // File size limit: 15MB
+  if(file.size > 15 * 1024 * 1024){
+    showToast('Archivo muy grande — máximo 15 MB');
+    setStatus('Archivo excede el límite de 15 MB','warn');
+    return;
+  }
   setLoading(true,ext==='pdf'?'Leyendo PDF…':'Procesando Word…');
   setStatus('Cargando…','loading');
   try{
@@ -1607,8 +1613,8 @@ function doPrint(){
         render();
       };
       window.addEventListener('afterprint',restore,{once:true});
-      // Safety net: if afterprint never fires (some Android versions), restore after 60s
-      setTimeout(()=>{ if(area.querySelector('.print-sheet')) restore(); }, 60000);
+      // Safety net: if afterprint never fires (some Android), restore after 8s
+      setTimeout(()=>{ if(area.querySelector('.print-sheet')) restore(); }, 8000);
 
       window.print();
     },300);
@@ -1863,28 +1869,10 @@ window.__printOk = {state, render, handleOverflowSplit, moveParagraph,
 
 <script>
 // PWA manifest: external /manifest.json
-// Service Worker for offline
+// Service Worker — archivo real en /sw.js (no blob)
 if('serviceWorker' in navigator){
-  const swCode = `
-const CACHE='printok-v1';
-const ASSETS=[self.registration.scope];
-self.addEventListener('install',e=>{
-  e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
-});
-self.addEventListener('activate',e=>{
-  e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))));
-});
-self.addEventListener('fetch',e=>{
-  e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{
-    if(res.ok){const c=res.clone();caches.open(CACHE).then(cache=>cache.put(e.request,c));}
-    return res;
-  })));
-});
-`;
-  const swBlob = new Blob([swCode], {type:'application/javascript'});
-  const swUrl = URL.createObjectURL(swBlob);
-  navigator.serviceWorker.register(swUrl, {scope: './'})
-    .then(()=>console.log('Print Ok SW registered'))
+  navigator.serviceWorker.register('/sw.js')
+    .then(()=>console.log('Print Ok SW registrado'))
     .catch(e=>console.warn('SW error:',e));
 }
 </script>
